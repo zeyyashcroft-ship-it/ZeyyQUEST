@@ -1,16 +1,53 @@
 name: build
-on: [push, workflow_dispatch]
+
+on:
+  push:
+  workflow_dispatch:
+
 jobs:
-  build:
+  jar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '25' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '9.2.0' }
-      - run: unzip -oq ZeyyQuest-0_1_1-source.zip -x '.github/*'
-      - run: gradle build --no-daemon
-        working-directory: ZeyyQuest
-      - uses: actions/upload-artifact@v4
-        with: { name: ZeyyQuest, path: ZeyyQuest/build/libs/*.jar }
+      - name: Ambil repo
+        uses: actions/checkout@v4
+
+      - name: Siapkan source
+        shell: bash
+        run: |
+          ZIP=$(ls *.zip 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$ZIP" ]; then
+            echo "Memakai $ZIP"
+            rm -rf _project
+            unzip -oq "$ZIP" -d _project -x '.github/*'
+            ROOT=_project
+          else
+            ROOT=.
+          fi
+          FILE=$(find "$ROOT" -maxdepth 3 \( -name build.gradle -o -name build.gradle.kts \) \
+            | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
+          if [ -z "$FILE" ]; then
+            echo "::error::build.gradle tidak ditemukan"
+            exit 1
+          fi
+          echo "DIR=$(dirname "$FILE")" >> "$GITHUB_ENV"
+
+      - name: Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+
+      - name: Build
+        run: gradle -p "$DIR" build --no-daemon --stacktrace
+
+      - name: Unggah JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.repository.name }}
+          path: ${{ env.DIR }}/build/libs/*.jar
+          if-no-files-found: error
